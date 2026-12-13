@@ -1226,8 +1226,8 @@ const SEED_LISTINGS = [
     lat:37.846798, lon:127.025563
   }
 ];
-/* DB 연결에 실패했을 때만 쓰이는 기본 목록 (평소에는 Supabase listings 테이블에서 불러옵니다) */
-let LISTINGS = SEED_LISTINGS.slice();
+/* 기본 매물은 비워 두고 Supabase listings 테이블에서만 불러옵니다 */
+let LISTINGS = [];
 
 const REGIONS = [
   {key:'남양주', name:'남양주시', desc:'별내 · 진접 · 진건 · 화도 · 패동 · 와부', color:'linear-gradient(145deg,#1F5E8C,#123A5B)',
@@ -2240,9 +2240,9 @@ async function loadListings(){
     LISTINGS = (data||[]).filter(r=>r.status !== 'deleted').map(rowToListing);
     dataSource = 'db';
   }catch(e){
-    console.warn('[금탑] 매물 DB를 불러오지 못해 기본 목록을 표시합니다', e);
-    LISTINGS = SEED_LISTINGS.slice();
-    dataSource = 'seed';
+    console.warn('[금탑] 매물 DB를 불러오지 못했습니다', e);
+    LISTINGS = [];
+    dataSource = 'error';
   }
   refreshPublic();
 }
