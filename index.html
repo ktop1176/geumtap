@@ -2077,8 +2077,7 @@ async function saveListing(e){
     const dong = v('nDong');
     const no = editing || ('GT-' + String(Date.now()).slice(-8));
     const files = [...((document.getElementById('nPhotos')||{}).files || [])].slice(0,10);
-    let images = editing ? [...(adminState.editImages||[])] : [];
-    if(files.length) images = images.concat(await uploadPhotos(files, no));
+    const images = editing ? [...(adminState.editImages||[])] : [];
     const feats = v('nFeat').split(',').map(s=>s.trim()).filter(Boolean);
     const st = v('nStatus');
     const tags = [];
@@ -2118,12 +2117,22 @@ async function saveListing(e){
       ? await sb.from('listings').update(data).eq('listing_no', no)
       : await sb.from('listings').insert(data);
     if(res.error) throw res.error;
+    // 매물 저장이 끝난 뒤 사진을 올린다 (사진이 실패해도 매물 내용은 남도록)
+    let photoErr = null;
+    if(files.length){
+      try{
+        const added = await uploadPhotos(files, no);
+        const up = await sb.from('listings').update({ images: images.concat(added) }).eq('listing_no', no);
+        if(up.error) throw up.error;
+      }catch(e){ photoErr = e; }
+    }
     adminState.editing = null;
     adminState.editImages = [];
     adminState.tab = 'list';
     await loadListings();
     renderAdmin();
-    toast(editing ? '수정한 내용을 저장했습니다' : '매물을 등록했습니다. 홈페이지에 바로 반영됩니다');
+    if(photoErr) toast('매물은 저장했지만 사진 업로드에 실패했습니다. 수정에서 사진을 다시 올려 주세요');
+    else toast(editing ? '수정한 내용을 저장했습니다' : '매물을 등록했습니다. 홈페이지에 바로 반영됩니다');
   }catch(err){
     toast('저장 실패: ' + (err && err.message ? err.message : err));
     if(btn){ btn.disabled = false; btn.textContent = editing ? '수정 저장' : '매물 등록하기'; }
@@ -2266,11 +2275,22 @@ async function uploadPhotos(files, listingNo){
   const urls = [];
   for(let i=0;i<files.length;i++){
     const blob = await resizeImage(files[i], 1400, 0.82);
-    const path = listingNo + '/' + Date.now() + '-' + i + '.jpg';
-    const up = await sb.storage.from('listing-photos').upload(path, blob, { contentType:'image/jpeg', upsert:false });
-    if(up.error) throw up.error;
-    const { data } = sb.storage.from('listing-photos').getPublicUrl(path);
-    urls.push(data.publicUrl);
+    let lastErr = null;
+    for(let attempt=0; attempt<3; attempt++){
+      try{
+        const path = listingNo + '/' + Date.now() + '-' + i + '.jpg';
+        const up = await sb.storage.from('listing-photos').upload(path, blob, { contentType:'image/jpeg', upsert:false });
+        if(up.error) throw up.error;
+        const { data } = sb.storage.from('listing-photos').getPublicUrl(path);
+        urls.push(data.publicUrl);
+        lastErr = null;
+        break;
+      }catch(e){
+        lastErr = e;
+        await new Promise(r=>setTimeout(r, 700*(attempt+1)));
+      }
+    }
+    if(lastErr) throw lastErr;
   }
   return urls;
 }
